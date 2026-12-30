@@ -4,16 +4,16 @@ set -u
 here="$(cd "$(dirname "$0")" && pwd)"
 tmp="$(mktemp -d)"
 
-# Simulate an AppImage mount: sources live under $APPDIR/resources/, which on a
+# Simulate an AppImage mount: sources live under $APPDIR/usr/lib/OpenDS5/, which on a
 # real FUSE mount root cannot read.
 appdir="$tmp/.mount_fake"
-mkdir -p "$appdir/resources/vds-bin" "$appdir/resources/assets/controllers"
-for f in vdsd vdsctl; do : > "$appdir/resources/vds-bin/$f"; done
-printf 'ExecStart=@VDS_SYSTEMD_VDSD@\n' > "$appdir/resources/vds-bin/vdsd.service.in"
-: > "$appdir/resources/vds-bin/99-vds-dualsense-udev.rules"
-: > "$appdir/resources/vds-bin/99-vds-dualsense-wireplumber.conf"
+mkdir -p "$appdir/usr/lib/OpenDS5/vds-bin" "$appdir/usr/lib/OpenDS5"
+for f in vdsd vdsctl; do : > "$appdir/usr/lib/OpenDS5/vds-bin/$f"; done
+printf 'ExecStart=@VDS_SYSTEMD_VDSD@\n' > "$appdir/usr/lib/OpenDS5/vds-bin/vdsd.service.in"
+: > "$appdir/usr/lib/OpenDS5/vds-bin/99-vds-dualsense-udev.rules"
+: > "$appdir/usr/lib/OpenDS5/vds-bin/99-vds-dualsense-wireplumber.conf"
 # the launcher icon lives in the mount too — it must be staged like everything else
-: > "$appdir/resources/assets/controllers/opends5_app-icon.png"
+: > "$appdir/usr/lib/OpenDS5/icon.png"
 appimg="$tmp/Downloads/OpenDS5.AppImage"
 mkdir -p "$tmp/Downloads"
 : > "$appimg"

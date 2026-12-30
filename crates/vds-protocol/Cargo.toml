@@ -1,0 +1,9 @@
+[package]
+name = "vds-protocol"
+description = "DualSense Bluetooth/USB packets, output state and audio processing"
+license = "MIT"
+edition.workspace = true
+version.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+opusic-sys = "0.7.9"

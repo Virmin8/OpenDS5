@@ -1,342 +1,171 @@
 name: release
 
+# Everything builds, tests and starts the app. A tag "v2.0.0" also publishes a release
+# with the names that the updater of all versions looks for.
 on:
   push:
+    branches: [main]
     tags: ['v*']
   pull_request:
-    branches: [dev, main]
-    paths:
-      - 'ds5-bridge/**'
-      - 'vds/**'
-      - 'installer/**'
-      - 'scripts/collect-vds-bin.sh'
-      - 'packaging/aur/opends5-bin/**'
-      - '.github/workflows/release.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
-  appimage:
+  linux:
+    # The oldest system with WebKitGTK 4.1: its glibc is what users need.
     runs-on: ubuntu-22.04
-    permissions:
-      contents: write
-    env:
-      # Optional: forks without the webhook secret skip the Discord notice.
-      DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-        with:
-          submodules: true
-
-      # package.json's version is the source of truth: it names the artifact
-      # and is shown in the app. The tag only names the Release, so a tag that
-      # disagrees would publish "v1.7.0" containing a 1.6.3 artifact.
-      # Fail before the build rather than after publishing.
-      - name: verify tag matches package version
+      - name: check that the tag is the app's version
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
-          pkg="$(node -p "require('./ds5-bridge/companion/package.json').version")"
-          tag="${GITHUB_REF_NAME#v}"
-          if [ "$pkg" != "$tag" ]; then
-            echo "tag ${GITHUB_REF_NAME} does not match package.json version ${pkg}"
-            echo "bump ds5-bridge/companion/package.json to ${tag}, or retag as v${pkg}"
-            exit 1
-          fi
-          echo "ok: tag ${GITHUB_REF_NAME} matches package.json ${pkg}"
-
-      - name: deps
-        run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' app/src-tauri/Cargo.toml | head -n 1)"
+          [ "v$version" = "$GITHUB_REF_NAME" ] || { echo "the app is $version, the tag $GITHUB_REF_NAME"; exit 1; }
+      - run: |
+          echo 'Acquire::Retries "5"; Acquire::http::Timeout "20"; Acquire::https::Timeout "20";' | sudo tee /etc/apt/apt.conf.d/99retry
           sudo apt-get update
-          sudo apt-get install -y cmake g++ pkg-config \
-            libbluetooth-dev libdbus-1-dev libopus-dev libudev-dev
-
-      # vds-bin/ is gitignored and consumed via extraResources, so the
-      # userspace bundle has to exist before electron-builder stages it.
-      - name: build vds-bin
-        run: bash scripts/collect-vds-bin.sh
-
-      # vds has no CI of its own; its tests run here.
-      - name: test vds
-        run: |
-          cmake -S vds -B vds/build-test -DCMAKE_BUILD_TYPE=Release
-          cmake --build vds/build-test --parallel
-          ctest --test-dir vds/build-test --output-on-failure
-
+          sudo apt-get install -y build-essential pkg-config libbluetooth-dev libdbus-1-dev libopus-dev \
+            libgtk-3-dev libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf file \
+            xvfb imagemagick dbus-x11
+      - uses: dtolnay/rust-toolchain@stable
+        with: { components: clippy }
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
       - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ds5-bridge/companion/package-lock.json
-
-      - name: install
-        working-directory: ds5-bridge/companion
-        run: npm ci
-
-      - name: build AppImage
-        working-directory: ds5-bridge/companion
-        run: npm run installer:linux
-
-      # The default electron-builder toolset ships a 2019 runtime that dlopens
-      # libfuse.so.2, which fails on fuse3-only distros. toolsets.appimage 1.0.2
-      # selects a runtime with libfuse3 linked in statically. Guard the swap so a
-      # toolset regression can't silently ship a libfuse2-dependent AppImage.
-      - name: verify static-fuse3 runtime
-        working-directory: ds5-bridge/companion
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - run: npm test && npm run build
+        working-directory: app
+      # The comparisons with the original (parity, app-core's tests) need its
+      # source next to this one and only run on a developer's computer.
+      - run: |
+          cargo clippy --locked --workspace --exclude parity -- -D warnings
+          cargo test --locked --profile checks -p vds-protocol -p vds-core -p vds-usbip -p vdsd
+          cargo test --locked --profile checks -p app-core --lib
+          cargo test --locked --profile checks -p opends5
+      - run: scripts/collect-resources.sh
+      - run: bash installer/tests/run-tests.sh
+      - run: npx tauri build --config src-tauri/tauri.bundle.json
+        working-directory: app
+      - name: name the AppImage and add its checksum
         run: |
-          appimage="$(find artifacts/installer -maxdepth 1 -name '*.AppImage' -print -quit)"
-          [ -n "$appimage" ] || { echo "no AppImage produced"; exit 1; }
-          offset="$("$appimage" --appimage-offset)"
-          head -c "$offset" "$appimage" > /tmp/runtime.bin
-          if readelf -d /tmp/runtime.bin | grep -q NEEDED; then
-            echo "runtime is dynamically linked; expected a static runtime:"
-            readelf -d /tmp/runtime.bin | grep NEEDED
-            exit 1
-          fi
-          if strings -a /tmp/runtime.bin | grep -q 'libfuse\.so\.2'; then
-            echo "runtime still depends on libfuse2"
-            exit 1
-          fi
-          echo "ok: static runtime, no libfuse2 ($offset bytes)"
-
-      # The updater refuses to install an AppImage it cannot verify, so the
-      # checksum ships as a release asset beside it. sha256sum runs from inside
-      # the artifact directory so the recorded name is a bare basename, which is
-      # the `<64-hex>  <file>` shape the client's parseSha256Asset expects.
-      - name: checksum AppImage
-        working-directory: ds5-bridge/companion
-        run: |
-          appimage="$(find artifacts/installer -maxdepth 1 -name '*.AppImage' -print -quit)"
-          [ -n "$appimage" ] || { echo "no AppImage produced"; exit 1; }
-          ( cd "$(dirname "$appimage")" && sha256sum "$(basename "$appimage")" > "$(basename "$appimage").sha256" )
-          cat "${appimage}.sha256"
-
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' app/src-tauri/Cargo.toml | head -n 1)"
+          mkdir dist
+          mv target/release/bundle/appimage/*.AppImage "dist/OpenDS5-Companion-Setup-$version.AppImage"
+          cd dist && for file in *.AppImage; do sha256sum "$file" > "$file.sha256"; done
+      - run: scripts/test-appimage.sh dist/*.AppImage
       - uses: actions/upload-artifact@v4
-        with:
-          name: OpenDS5-AppImage
-          path: ds5-bridge/companion/artifacts/installer/*.AppImage
+        if: always()
+        with: { name: screenshots-linux, path: linux-*.png, if-no-files-found: ignore }
+      - uses: actions/upload-artifact@v4
+        with: { name: linux, path: dist, if-no-files-found: error }
 
-      - name: publish release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          # A semver prerelease tag (v1.7.0-beta.1) ships from dev without
-          # becoming "Latest release" on the repo page -- main stays the stable
-          # line. A plain v1.7.0 publishes as a normal release.
-          prerelease=""
-          case "${GITHUB_REF_NAME}" in
-            *-*) prerelease="--prerelease" ;;
-          esac
-          # Notes come from the tag's "## [x.y.z]" section of CHANGELOG.md, with its
-          # "###" subsections promoted to "##"; without one, fall back to GitHub's
-          # generated notes.
-          awk -v v="${GITHUB_REF_NAME#v}" '
-            /^## / {
-              if (found) exit
-              h = $0; sub(/^## \[?/, "", h); split(h, part, /[] ]/)
-              if (part[1] == v) { found = 1; next }
-            }
+  arch:
+    runs-on: ubuntu-latest
+    # the official image, from GitHub: Docker Hub limits its runners
+    container: ghcr.io/archlinux/archlinux:base-devel
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          pacman -Syu --noconfirm --needed rust nodejs npm pkgconf systemd bluez-libs dbus opus gtk3 webkit2gtk-4.1 clang
+          useradd -m builder
+          chown -R builder: .
+          (cd packaging/arch && runuser -u builder -- makepkg -d --noconfirm)
+          mkdir dist
+          cp packaging/arch/*.pkg.tar.zst dist/
+          # The repository "[opends5]" of pacman.conf. Releases cannot hold links.
+          repo-add repo.db.tar.gz dist/*.pkg.tar.zst
+          cp -L repo.db dist/opends5.db
+          cp -L repo.files dist/opends5.files
+      - uses: actions/upload-artifact@v4
+        with: { name: arch, path: dist, if-no-files-found: error }
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      # Neither the app nor vdsd need Microsoft's redistributable then.
+      RUSTFLAGS: -C target-feature=+crt-static
+    defaults:
+      run: { shell: bash }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with: { cache-on-failure: true }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: app/package-lock.json }
+      - run: npm ci
+        working-directory: app
+      - run: |
+          cargo test --locked --profile checks --target x86_64-pc-windows-msvc -p vds-protocol -p vds-core -p vds-usbip -p vdsd
+          cargo test --locked --profile checks --target x86_64-pc-windows-msvc -p app-core --lib
+      - run: scripts/collect-resources-windows.sh x86_64-pc-windows-msvc
+      - run: npx tauri build --target x86_64-pc-windows-msvc --config src-tauri/tauri.windows-installer.json
+        working-directory: app
+      - run: |
+          version="$(sed -n 's/^version = "\(.*\)"/\1/p' app/src-tauri/Cargo.toml | head -n 1)"
+          mkdir dist
+          mv target/x86_64-pc-windows-msvc/release/bundle/nsis/*-setup.exe "dist/OpenDS5-Companion-Setup-$version.exe"
+          cd dist && for file in *.exe; do sha256sum --text "$file" > "$file.sha256"; done
+          cat ./*.sha256
+      - uses: actions/upload-artifact@v4
+        with: { name: windows, path: dist, if-no-files-found: error }
+      - shell: pwsh
+        run: scripts/test-windows.ps1 (Get-Item dist/*.exe)
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with: { name: screenshots-windows, path: windows-*.png, if-no-files-found: ignore }
+
+  publish:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, arch, windows]
+    runs-on: ubuntu-latest
+    env:
+      # Optional: without the secret there is no Discord notice.
+      DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with: { path: files }
+      # The notes are the version's section of CHANGELOG.md, and its heading
+      # "## [x.y.z] - date — summary" gives the title.
+      - run: |
+          version="${GITHUB_REF_NAME#v}"
+          awk -v v="$version" '
+            /^## / { if (found) exit; split($2, part, /[][]/); if (part[2] == v) { found = 1; next } }
             /^---$/ { next }
-            found
-          ' CHANGELOG.md | sed 's/^### /## /' > /tmp/release-notes.md
-          # "## [x.y.z] - date — summary" titles the release "vx.y.z — summary".
-          summary="$(grep -m1 "^## \[${GITHUB_REF_NAME#v}\]" CHANGELOG.md | sed -n 's/^.* — //p')"
-          title="OpenDS5 ${GITHUB_REF_NAME}"
-          [ -n "$summary" ] && title="${GITHUB_REF_NAME} — ${summary}"
-          if [ -s /tmp/release-notes.md ]; then
-            notes=(--notes-file /tmp/release-notes.md)
-          else
-            echo "no CHANGELOG.md section for ${GITHUB_REF_NAME}; generating notes"
-            notes=(--generate-notes)
-          fi
-          gh release create "${GITHUB_REF_NAME}" \
-            --title "${title}" \
-            --target "${GITHUB_SHA}" \
-            "${notes[@]}" \
-            ${prerelease} \
-            ds5-bridge/companion/artifacts/installer/*.AppImage \
-            ds5-bridge/companion/artifacts/installer/*.AppImage.sha256
-
-      # The release above is created with GITHUB_TOKEN, which by design does not
-      # fire the `release: published` event -- so a standalone notifier workflow
-      # would never run. Instead we read the just-published release back and hand
-      # its title/body/url to the action via its manual (workflow_dispatch) inputs.
-      - name: read published release
-        if: startsWith(github.ref, 'refs/tags/v')
-        id: release
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+            found' CHANGELOG.md | sed 's/^### /## /' > notes.md
+          grep -q . notes.md || { echo "CHANGELOG.md has nothing about $version"; exit 1; }
+          summary="$(grep -m1 -F "## [$version]" CHANGELOG.md | sed -n 's/^.* — //p')"
+          # A tag like v2.1.0-beta.1 does not become the latest release.
+          case "$GITHUB_REF_NAME" in *-*) kind=--prerelease;; *) kind=--latest;; esac
+          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME${summary:+ — $summary}" \
+            --notes-file notes.md "$kind" files/linux/* files/arch/* files/windows/*
+      # Releases made with GITHUB_TOKEN start no other workflows.
+      - id: release
+        if: env.DISCORD_WEBHOOK != ''
         run: |
           {
-            echo "url=$(gh release view "${GITHUB_REF_NAME}" --json url --jq .url)"
+            echo "url=$(gh release view "$GITHUB_REF_NAME" --json url --jq .url)"
             echo 'body<<RELEASE_BODY_EOF'
-            gh release view "${GITHUB_REF_NAME}" --json body --jq .body
+            cat notes.md
             echo 'RELEASE_BODY_EOF'
-          } >> "${GITHUB_OUTPUT}"
-
-      - name: notify Discord
-        if: startsWith(github.ref, 'refs/tags/v') && env.DISCORD_WEBHOOK != ''
+          } >> "$GITHUB_OUTPUT"
+      - if: env.DISCORD_WEBHOOK != ''
         uses: SethCohen/github-releases-to-discord@v1
         with:
           webhook_url: ${{ secrets.DISCORD_WEBHOOK }}
-          username: "OpenDS5 Releases"
-          release_name: "OpenDS5 ${{ github.ref_name }}"
+          username: OpenDS5 Releases
+          release_name: OpenDS5 ${{ github.ref_name }}
           release_body: ${{ steps.release.outputs.body }}
           release_html_url: ${{ steps.release.outputs.url }}
           reduce_headings: true
           footer_timestamp: true
-
-  # Arch/CachyOS package built from the AppImage above with the opends5-bin
-  # PKGBUILD, plus the [opends5] repo database, so pacman installs and updates
-  # vdsd and the setup hook without an AUR helper. Pull requests
-  # only check that it builds.
-  pacman:
-    needs: appimage
-    runs-on: ubuntu-latest
-    container: archlinux:base-devel
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: OpenDS5-AppImage
-          path: appimage
-
-      - name: build package
-        run: |
-          version="$(sed -n 's/^ *"version": *"\([^"]*\)".*/\1/p' ds5-bridge/companion/package.json | head -n 1)"
-          appimage="$(find appimage -maxdepth 1 -name '*.AppImage' -print -quit)"
-          [ -n "$appimage" ] || { echo "no AppImage artifact"; exit 1; }
-          work=/tmp/opends5-bin
-          cp -r packaging/aur/opends5-bin "$work"
-          cp "$appimage" "$work/OpenDS5-${version}.AppImage"
-          # Point the PKGBUILD at this build's AppImage; makepkg uses the local file
-          # instead of downloading it.
-          sum="$(sha256sum "$work/OpenDS5-${version}.AppImage" | cut -d' ' -f1)"
-          sed -i "s/^pkgver=.*/pkgver=${version}/; s/^pkgrel=.*/pkgrel=1/; s/^sha256sums=('[0-9a-f]*'/sha256sums=('${sum}'/" "$work/PKGBUILD"
-          useradd -m builder
-          chown -R builder: "$work"
-          # -d: the runtime dependencies are only needed on the target machine.
-          (cd "$work" && runuser -u builder -- makepkg -d --noconfirm)
-          mkdir -p dist
-          cp "$work"/opends5-bin-*.pkg.tar.zst dist/
-          ls -l dist
-
-      # A one-package pacman repo ("[opends5]" in pacman.conf) whose Server is
-      # releases/latest/download, so `pacman -Syu` picks up new releases. repo-add
-      # makes opends5.db/.files as symlinks; release assets must be real files.
-      - name: build repo database
-        run: |
-          mkdir -p repo
-          repo-add repo/opends5.db.tar.gz dist/*.pkg.tar.zst
-          cp -L repo/opends5.db dist/opends5.db
-          cp -L repo/opends5.files dist/opends5.files
-          ls -l dist
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OpenDS5-pacman
-          path: |
-            dist/*.pkg.tar.zst
-            dist/opends5.db
-            dist/opends5.files
-
-      - name: attach to release
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          pacman -Sy --noconfirm github-cli
-          gh release upload "${GITHUB_REF_NAME}" dist/*.pkg.tar.zst dist/opends5.db dist/opends5.files \
-            --repo "${GITHUB_REPOSITORY}" --clobber
-
-  # The Windows installer and its checksum, which the Windows app's update
-  # check looks for (OpenDS5-Companion-Setup-x.y.z.exe + .exe.sha256). Runs
-  # after the AppImage job because that job creates the Release.
-  windows:
-    needs: appimage
-    runs-on: windows-latest
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          submodules: true
-
-      - name: locate vcpkg
-        shell: pwsh
-        run: |
-          $Vcpkg = Get-Command vcpkg.exe -ErrorAction SilentlyContinue
-          $VcpkgPath = if ($Vcpkg) { $Vcpkg.Source } else { "C:\vcpkg\vcpkg.exe" }
-          "VDS_VCPKG_ROOT=$(Split-Path -Parent $VcpkgPath)" | Out-File -FilePath $env:GITHUB_ENV -Append
-
-      # vds-win/ is gitignored and consumed via extraResources.
-      - name: build and test vdsd
-        shell: pwsh
-        run: |
-          cmake -S vds -B vds\build-win `
-            -DVDS_STATIC_MSVC_RUNTIME=ON `
-            -DVCPKG_TARGET_TRIPLET=x64-windows-static `
-            -DCMAKE_TOOLCHAIN_FILE="$env:VDS_VCPKG_ROOT\scripts\buildsystems\vcpkg.cmake"
-          cmake --build vds\build-win --config Release --parallel
-          ctest --test-dir vds\build-win -C Release --output-on-failure
-          New-Item -ItemType Directory -Force -Path vds-win | Out-Null
-          Copy-Item vds\build-win\Release\vdsd.exe, vds\build-win\Release\vdsctl.exe vds-win\
-          $Dlls = Get-ChildItem vds\build-win\Release\*.dll -ErrorAction SilentlyContinue
-          if ($Dlls) { throw "vdsd is not self-contained; it needs: $($Dlls.Name -join ', ')" }
-
-      - uses: actions/setup-dotnet@v4
-        with:
-          dotnet-version: '9.0.x'
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-          cache-dependency-path: ds5-bridge/companion/package-lock.json
-
-      - name: install
-        working-directory: ds5-bridge/companion
-        run: npm ci
-
-      - name: test
-        working-directory: ds5-bridge/companion
-        run: |
-          npx vitest run src
-          npm run test:installer
-
-      - name: build installer
-        working-directory: ds5-bridge/companion
-        run: |
-          npm run build
-          npx electron-builder --win nsis --x64 --publish never
-
-      # sha256sum's "<hash>  <name>" line, the format the update check parses.
-      - name: checksum
-        shell: pwsh
-        working-directory: ds5-bridge/companion/artifacts/installer
-        run: |
-          $Exe = Get-ChildItem OpenDS5-Companion-Setup-*.exe | Select-Object -First 1
-          if (!$Exe) { throw "no installer was built" }
-          $Hash = (Get-FileHash $Exe.FullName -Algorithm SHA256).Hash.ToLowerInvariant()
-          [IO.File]::WriteAllText("$($Exe.FullName).sha256", "$Hash  $($Exe.Name)`n")
-          Get-Content "$($Exe.FullName).sha256"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: OpenDS5-Windows-Setup
-          path: |
-            ds5-bridge/companion/artifacts/installer/OpenDS5-Companion-Setup-*.exe
-            ds5-bridge/companion/artifacts/installer/OpenDS5-Companion-Setup-*.exe.sha256
-          if-no-files-found: error
-
-      - name: attach to release
-        if: startsWith(github.ref, 'refs/tags/v')
-        shell: pwsh
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        working-directory: ds5-bridge/companion/artifacts/installer
-        run: |
-          $Files = @(Get-ChildItem OpenDS5-Companion-Setup-*.exe, OpenDS5-Companion-Setup-*.exe.sha256 | ForEach-Object { $_.Name })
-          gh release upload "$env:GITHUB_REF_NAME" @Files --repo "$env:GITHUB_REPOSITORY" --clobber

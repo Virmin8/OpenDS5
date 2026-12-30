@@ -1,0 +1,13 @@
+[package]
+name = "vds-usbip"
+description = "Virtual USB controller served over USB/IP"
+license = "AGPL-3.0-only"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+vds-core = { path = "../vds-core" }
+vds-protocol = { path = "../vds-protocol" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+libc = "0.2"

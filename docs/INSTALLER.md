@@ -45,8 +45,8 @@ installer logs. The same action is available from the app's settings menu.
 | Debian / Ubuntu | apt: `linux-modules-extra-$(uname -r)` |
 | openSUSE | Nothing: `vhci-hcd` ships with the kernel |
 | Bazzite / Silverblue | `rpm-ostree install --idempotent kernel-modules-extra`; then one reboot (exit code 6) |
-| NixOS | Nothing to run: use the flake (see "NixOS" below). The installer's fallback writes `./opends5-vds.nix` for non-flake configs |
-| Anything else | Clean "unsupported" message; see docs/PORTING.md for manual steps |
+| NixOS | Changes nothing; writes `./opends5-vds.nix` (see "NixOS" below) |
+| Anything else | Clean "unsupported" message |
 
 Everywhere it then loads `vhci-hcd` and enables it at boot via
 `/etc/modules-load.d/vds.conf`. It is part of the distribution's signed kernel,
@@ -63,7 +63,7 @@ launch after updating (see "Setup wizard"), so this happens automatically.
 ## Userspace phase
 
 When prebuilt binaries are bundled (they ship inside the AppImage; build them
-locally with `scripts/collect-vds-bin.sh`), the installer also:
+locally with `scripts/collect-resources.sh`), the installer also:
 
 1. installs `vdsd` and `vdsctl` to `/usr/local/bin`,
 2. installs `vdsd.service` to `/etc/systemd/system/` and the udev rules to
@@ -82,8 +82,7 @@ locally with `scripts/collect-vds-bin.sh`), the installer also:
 6. reloads systemd, enables `vdsd.service` and restarts it, so an updated
    `vdsd` takes over immediately.
 
-Without a bundle (e.g. a plain repo checkout) these steps are skipped and
-`install-system.sh` builds vdsd from source instead.
+Without a bundle (e.g. a plain repo checkout) these steps are skipped.
 
 ## Application launcher
 
@@ -105,75 +104,18 @@ build runs on every 2022-or-newer distribution.
 ## NixOS
 
 NixOS is configured declaratively, so the installer never escalates and never
-modifies the system there. The repo ships a **flake** that replaces the whole
-installer — driver *and* userspace — with one import.
+modifies the system there. OpenDS5 no longer ships a flake; the one of version
+1.11 stays available at the tag `v1.11.0`.
 
-### Flake (recommended)
-
-Add the input and enable the service in your flake-based configuration:
-
-```nix
-{
-  inputs.opends5.url = "github:LordVicky/OpenDS5";
-
-  # in your nixosConfigurations.<host>:
-  modules = [
-    inputs.opends5.nixosModules.default
-    {
-      services.opends5 = {
-        enable = true;
-        maxPorts = 4;
-        users = [ "YOURNAME" ];
-      };
-    }
-  ];
-}
-```
-
-Then `sudo nixos-rebuild switch`. This is the declarative equivalent of
-everything the installer does on other distributions:
-
-- loads the kernel's in-tree `vhci-hcd` driver at boot
-  (`boot.kernelModules`) — nothing is built against your kernel,
-- builds `vdsd`/`vdsctl` from the `vds/` source tree (no glibc-prebuilt
-  binaries, no nix-ld),
-- creates the `vds` group and adds the users listed in
-  `services.opends5.users`,
-- installs the udev rules, the system-wide wireplumber config, and the
-  `vdsd` systemd unit (passing `--max-ports` from `services.opends5.maxPorts`),
-- enables Bluetooth and runs bluetoothd with `--noplugin=input` so vds can
-  own the controller's HID channels — without this, BlueZ claims the
-  DualSense first and the app never sees it. While active, other Bluetooth
-  input devices (keyboards, mice) will not work; opt out with
-  `services.opends5.disableBluetoothInputPlugin = false;` and use USB.
-
-The companion application is installed into the system profile. Launch it
-with `opends5` or from your desktop application menu.
-
-**Updates**: OpenDS5 only notifies NixOS users when a newer release is
-available. Update the flake input and rebuild declaratively:
-`nix flake update opends5 && sudo nixos-rebuild switch`.
-
-Smoke-test the packages without a NixOS machine (any box with Nix):
-`nix build .#vds`.
-
-### Generator fallback (non-flake configs)
-
-`--install-system` on NixOS runs entirely unprivileged and writes
-`opends5-vds.nix` to the current directory: a module that loads `vhci-hcd` at
-boot (`boot.kernelModules = [ "vhci-hcd" ];`). Move it next to
-`configuration.nix`, add `imports = [ ./opends5-vds.nix ];`, and
+`--install-system` writes `opends5-vds.nix` to the current directory: a module
+that loads `vhci-hcd` at boot (`boot.kernelModules = [ "vhci-hcd" ];`). Move it
+next to `configuration.nix`, add `imports = [ ./opends5-vds.nix ];`, and run
 `sudo nixos-rebuild switch`.
 
-The fallback covers the driver only. For userspace, mirror the flake module by
-hand: create the `vds` group, add your user, install the udev rules
-(`vds-bin/99-vds-dualsense-udev.rules`) via `services.udev.extraRules`, and run
-`vdsd` as a systemd service built from the `vds/` source (the prebuilt Ubuntu
-binaries need `programs.nix-ld.enable`).
-
-Verify either path with `lsmod | grep vhci_hcd` after the rebuild; once a
-controller connects, `/sys/devices/platform/vhci_hcd.0/status` lists a port in
-use.
+The rest is up to your configuration: create the `vds` group and add your user,
+install the udev rules (`vds/99-vds-dualsense-udev.rules`) and the WirePlumber
+config, run bluetoothd with `--noplugin=input`, and run `vdsd` as a systemd
+service, built with `cargo build --release -p vdsd`.
 
 ## Setup wizard
 
@@ -190,7 +132,7 @@ skipped before — it opens a setup window before the main window:
 
 After an app update, the app re-runs the installer by itself (one password
 prompt) when the bundled `vdsd` sources changed — it compares `SOURCE_HASH`,
-which `scripts/collect-vds-bin.sh` writes into the bundle, so UI-only releases
+which `scripts/collect-resources.sh` writes into the bundle, so UI-only releases
 never prompt. The first update from a DKMS release always re-runs it, which
 removes the old module.
 
@@ -257,4 +199,4 @@ stubbed root helper, userspace phase, JSON progress framing, logging, NixOS
 generation). No root required.
 
 Wizard and setup-service tests live in the companion suite:
-`cd ds5-bridge/companion && npx vitest run src`.
+`cargo test -p app-core --lib` and `cd app && npm test`.

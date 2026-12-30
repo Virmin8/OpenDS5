@@ -10,8 +10,8 @@ mkdir -p "$tmp/Downloads"
 : > "$appimg"
 chmod +x "$appimg"
 appdir="$tmp/.mount_fake"
-mkdir -p "$appdir/resources/assets/controllers"
-: > "$appdir/resources/assets/controllers/opends5_app-icon.png"
+mkdir -p "$appdir/usr/lib/OpenDS5"
+: > "$appdir/usr/lib/OpenDS5/icon.png"
 
 plan() { # extra env...
   env "$@" OPENDS5_OS_RELEASE="$here/fixtures/fedora/os-release" \

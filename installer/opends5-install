@@ -154,7 +154,7 @@ resolve_userspace_source() {
     fi
     return
   fi
-  for cand in "${APPDIR:-/nonexistent}/resources/vds-bin" "$script_dir/../vds-bin"; do
+  for cand in "${APPDIR:-/nonexistent}/usr/lib/OpenDS5/vds-bin" "$script_dir/../vds-bin"; do
     if [ -f "$cand/vdsd" ] && [ -f "$cand/vdsd.service.in" ]; then
       USERSPACE_SRC="$cand"; return
     fi
@@ -167,9 +167,9 @@ ICON_SRC=""
 cleanup_stage() { [ -n "$STAGE_DIR" ] && rm -rf "$STAGE_DIR"; }
 
 resolve_icon_source() {
-  local cand
-  for cand in "${APPDIR:-/nonexistent}/resources/assets/controllers/opends5_app-icon.png" \
-              "${APPDIR:-/nonexistent}/resources/assets/controllers/opends5_mark.png"; do
+  local script_dir cand
+  script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+  for cand in "${APPDIR:-/nonexistent}/usr/lib/OpenDS5/icon.png" "$script_dir/../icon.png"; do
     if [ -f "$cand" ]; then ICON_SRC="$cand"; return; fi
   done
 }
@@ -269,7 +269,7 @@ plan_desktop_entry() {
        'Icon=${icon_src:+${icon_dest}}' \
        'Terminal=false' \
        'Categories=Game;' \
-       'StartupWMClass=OpenDS5' \
+       'StartupWMClass=opends5' \
        > '${desktop}' && \
      chmod 0644 '${desktop}' && \
      chown '${user}:' '${dest}' '${desktop}' ${icon_src:+'${icon_dest}'} && \
@@ -312,7 +312,7 @@ build_plan() {
       plan_add "Generate NixOS module snippet ./opends5-vds.nix (no system changes)" "generate_nixos_snippet" ;;
     *)
       PLAN_FATAL="This distribution is unsupported by the automatic installer.
-See docs/PORTING.md for manual installation instructions." ;;
+See docs/INSTALLER.md for what it would set up." ;;
   esac
   if [ -n "${OPENDS5_TEST_INJECT_FAIL:-}" ]; then
     plan_add "test-injected failure" "$OPENDS5_TEST_INJECT_FAIL"
@@ -342,7 +342,7 @@ build_runner() { # path
     printf '  echo "FAILED: $1" >&2\n'
     printf '  echo "  Retry manually with: sudo bash -c \\"$2\\"" >&2\n'
     printf '  echo "  Full log: $RLOG" >&2\n'
-    printf '  echo "  Troubleshooting: https://github.com/LordVicky/OpenDS5/blob/main/docs/INSTALLER.md" >&2\n'
+    printf '  echo "  Troubleshooting: https://github.com/Virmin8/OpenDS5/blob/main/docs/INSTALLER.md" >&2\n'
     printf '  log "FAILED: $1"\n'
     printf '  exit 4\n}\n'
     printf 'fail_quiet() { log "FAILED: $1"; exit 4; }\n'
@@ -440,8 +440,8 @@ generate_nixos_snippet() {
 # OpenDS5 for NixOS: vdsd plugs its virtual controllers into the kernel's
 # in-tree vhci-hcd (USB/IP) driver; no out-of-tree module is needed.
 # Import from configuration.nix:  imports = [ ./opends5-vds.nix ];
-# For the full stack (vdsd service, udev rules, wireplumber), prefer the
-# OpenDS5 flake's nixosModules.opends5 (services.opends5.enable = true).
+# The vdsd service, udev rules and wireplumber config are not covered; see
+# https://github.com/Virmin8/OpenDS5/blob/main/docs/INSTALLER.md
 { ... }:
 {
   boot.kernelModules = [ "vhci-hcd" ];
@@ -452,7 +452,6 @@ Wrote ./opends5-vds.nix.
 NixOS cannot be modified imperatively; to install:
   1. Move it into your configuration directory.
   2. Add  imports = [ ./opends5-vds.nix ];  to configuration.nix
-     (or use the OpenDS5 flake's nixosModules.opends5).
   3. Run: sudo nixos-rebuild switch
 MSG
 }

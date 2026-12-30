@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="ds5-bridge/assets/brand/opends5-wordmark.png" alt="OpenDS5" width="480">
+  <img src="assets/brand/opends5-wordmark.png" alt="OpenDS5" width="480">
 </p>
 
 <h1 align="center">📜 Changelog</h1>
@@ -14,6 +14,30 @@ tagging vx.y.z, add "## [x.y.z] - YYYY-MM-DD — short summary" at the top; the
 summary becomes the release title. Start with a one or two line summary (what
 the reader has to do in bold), then emoji ### sections with short bullets.
 -->
+
+---
+
+## [2.0.0] - 2026-12-30 — Rewritten in Rust
+
+Same app, same look, same settings, new insides: the app, the `vdsd` service and
+the Windows audio helper are now one Rust project, and Electron is gone.
+**Update as usual;** on Linux and Windows you're asked once for permission, to update `vdsd`.
+
+### ✨ Better
+- **No bundled browser** — the window is drawn by your system's own web view (WebKitGTK, WebView2) instead of Chromium. The Arch package shrinks from 114 to 9 MB and the Windows installer from 146 to about 6 MB; the AppImage brings the web view along and stays at about 120 MB.
+- **`vdsd` in Rust** — the virtual controller, Bluetooth and audio code is ported from C++ and was compared with the original, report by report.
+- **No separate audio helper** — controller sound, pairing and audio-reactive haptics run inside the app.
+
+### 🛠️ Fixed
+- **Buzzing and rattling in heavy rumble while controller sound is on** (for example *Overcharge* in FINAL FANTASY VII REMAKE). Some games send an exact copy of the rumble to the speaker channels; it no longer goes to the speaker.
+- A muted controller speaker no longer takes up room in the Bluetooth packets.
+
+### 🔄 Changed
+- **NixOS:** the flake is gone. The one of 1.11 stays available at the tag `v1.11.0`.
+- **Arch:** the `opends5` build-from-source recipe is gone; `opends5-bin` and the `[opends5]` repository stay as they are. `packaging/arch` builds the package from source.
+
+### ⚠️ Known issue
+- Switching controller sound off in the middle of a game can pause the rumble for a moment.
 
 ---
 

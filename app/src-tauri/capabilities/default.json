@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Everything else goes through the backend's own calls",
+  "windows": ["main", "setup"],
+  "permissions": ["core:event:default", "core:window:allow-start-dragging"]
+}

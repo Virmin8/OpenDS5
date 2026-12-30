@@ -1,0 +1,33 @@
+[package]
+name = "vdsd"
+description = "Bridges DualSense controllers over Bluetooth to virtual USB controllers"
+license = "AGPL-3.0-only"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+vds-core = { path = "../vds-core" }
+vds-protocol = { path = "../vds-protocol" }
+vds-usbip = { path = "../vds-usbip" }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+dbus = "0.9.12"
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61.2", features = [
+    "Win32_Devices_Bluetooth",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_Properties",
+    "Win32_Foundation",
+    "Win32_Media",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_Pipes",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+] }

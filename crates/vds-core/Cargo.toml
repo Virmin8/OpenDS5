@@ -1,0 +1,10 @@
+[package]
+name = "vds-core"
+description = "vdsd without the hardware: config database, control protocol and companion commands"
+license = "AGPL-3.0-only"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+chrono = { version = "0.4.46", default-features = false, features = ["clock", "std"] }
+vds-protocol = { path = "../vds-protocol" }

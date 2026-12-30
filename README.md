@@ -1,15 +1,15 @@
 <p align="center">
-  <a href="https://github.com/Virmin8/OpenDS5"><img src="ds5-bridge/assets/brand/opends5-wordmark.png" alt="OpenDS5" width="640"></a>
+  <a href="https://github.com/Virmin8/OpenDS5"><img src="assets/brand/opends5-wordmark.png" alt="OpenDS5" width="640"></a>
 </p>
 
 <p align="center">
   <a href="https://github.com/Virmin8/OpenDS5/actions/workflows/release.yml"><img src="https://github.com/Virmin8/OpenDS5/actions/workflows/release.yml/badge.svg?event=push" alt="release build"></a>
   <a href="https://github.com/Virmin8/OpenDS5/releases"><img src="https://img.shields.io/github/v/release/Virmin8/OpenDS5" alt="latest release"></a>
-  <a href="ds5-bridge/LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue" alt="license: AGPL-3.0-only"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0--only-blue" alt="license: AGPL-3.0-only"></a>
 </p>
 <p align="center">
   <img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20Windows-blue" alt="platform: Linux, Windows">
-  <img src="https://img.shields.io/badge/install-AppImage%20%C2%B7%20pacman%20%C2%B7%20NixOS%20%C2%B7%20Windows%20installer-blue" alt="install: AppImage, pacman, NixOS, Windows installer">
+  <img src="https://img.shields.io/badge/install-AppImage%20%C2%B7%20pacman%20%C2%B7%20Windows%20installer-blue" alt="install: AppImage, pacman, Windows installer">
   <img src="https://img.shields.io/badge/hardware-none%20required-success" alt="no extra hardware required">
 </p>
 
@@ -53,7 +53,8 @@ Bluetooth.
 - 📶 **Bluetooth pairing** — pair and forget controllers from the app; on Linux, switch between OpenDS5 mode and normal mode (keyboards and mice work again), or automatically.
 - 🔋 **Tray menu & battery time** — battery and time left, profile, controller mode, mic and power from the tray icon.
 - 🕹️ **Controller shortcuts** — volume, profile and power with a touchpad click, mid-game.
-- 📦 **Easy install & uninstall** — AppImage with a setup wizard, a pacman package for Arch, a NixOS flake, or a Windows installer.
+- 📦 **Easy install & uninstall** — AppImage with a setup wizard, a pacman package for Arch, or a Windows installer.
+- 🦀 **Written in Rust** — with the window drawn by your system's own web view instead of a bundled browser.
 - 💾 **Settings backup** — save your settings, trigger profiles and game art to one file and restore them on a new install.
 
 ## 📸 Screenshots
@@ -114,20 +115,9 @@ needed; it's the same trust as downloading the package from
 [Releases](../../releases) and running `sudo pacman -U ./opends5-bin-x.y.z-1-x86_64.pkg.tar.zst`,
 which still works for a one-off install. `sudo pacman -R opends5-bin`
 removes everything except your settings. If you used the AppImage's setup
-wizard before, remove that setup first (see
-[packaging/aur/README.md](packaging/aur/README.md)). AUR recipes are in
-[`packaging/aur/`](packaging/aur/) for building with `makepkg`.
-
-### NixOS
-
-```nix
-inputs.opends5.url = "github:Virmin8/OpenDS5";
-# in your nixosConfigurations.<host> modules:
-inputs.opends5.nixosModules.default
-{ services.opends5 = { enable = true; users = [ "YOURNAME" ]; }; }
-```
-
-Then `sudo nixos-rebuild switch`. Options are in [docs/INSTALLER.md](docs/INSTALLER.md#nixos).
+wizard before, remove that setup first with
+`./OpenDS5.AppImage --uninstall-system`. To build the package yourself, run
+`makepkg -si` in [`packaging/arch/`](packaging/arch/).
 
 ### Windows
 
@@ -186,10 +176,10 @@ release that used the old `vds_hcd` DKMS module removes it automatically.
 | **Debian / Ubuntu** | `linux-modules-extra-$(uname -r)` only if `vhci-hcd` is missing |
 | **openSUSE** | Nothing |
 | **Bazzite / Silverblue** | `kernel-modules-extra` via `rpm-ostree` only if `vhci-hcd` is missing (then reboot once) |
-| **NixOS** | Nothing; use the [flake](#nixos) |
 
-Other distros get a clear "unsupported" message; see
-[docs/PORTING.md](docs/PORTING.md).
+Other distros get a clear "unsupported" message. The NixOS flake of version 1
+is no longer maintained; [docs/INSTALLER.md](docs/INSTALLER.md#nixos) has what
+OpenDS5 needs there.
 
 From a terminal, `./OpenDS5.AppImage --install-system` and
 `--uninstall-system [--purge]` do the same as the wizard and the in-app
@@ -303,8 +293,8 @@ added. The Bluetooth tab tells you which; the fix is
 ### 🔄 New version doesn't show up after updating
 
 With the pacman package, OpenDS5 notices the upgrade and offers **Restart
-now**. On NixOS, fully quit OpenDS5 from its **tray icon** and start it again;
-closing the window only hides it.
+now**. If it doesn't, fully quit OpenDS5 from its **tray icon** and start it
+again; closing the window only hides it.
 
 ## ⚙️ How it works
 
@@ -316,18 +306,19 @@ vdsd + vhci-hcd (Linux)      ← virtual USB DualSense (USB/IP, in-tree driver)
 vdsd + USB/IP (Windows)
    │
    ▼
-OpenDS5 app (Electron)       ← triggers, haptics, audio, lighting, remapping
+OpenDS5 app (Rust, Tauri)    ← triggers, haptics, audio, lighting, remapping
    │
    ▼
 Your games                   ← see a wired DualSense
 ```
 
-[vds](https://github.com/hurryman2212/vds) does the heavy lifting: a daemon
-that takes your Bluetooth DualSense and presents it as a USB-wired one, through
+`vdsd`, a Rust port of [vds](https://github.com/hurryman2212/vds), does the heavy
+lifting: a daemon that takes your Bluetooth DualSense and presents it as a USB-wired one, through
 USB/IP on both platforms: the kernel's in-tree `vhci-hcd` driver on Linux,
 usbip-win2 on Windows (HidHide hides the Bluetooth controller from games
-there). OpenDS5 installs and manages vds and adds
-everything you control on top.
+there). OpenDS5 installs and manages it and adds
+everything you control on top. How to build and test it all is in
+[docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
 
 ## ⚠️ Limitations of custom trigger profiles
 
@@ -345,7 +336,8 @@ everything you control on top.
 ## 🆕 About this fork
 
 This is [Virmin8/OpenDS5](https://github.com/Virmin8/OpenDS5), based on
-[LordVicky/OpenDS5](https://github.com/LordVicky/OpenDS5) 1.8.1, and adds:
+[LordVicky/OpenDS5](https://github.com/LordVicky/OpenDS5) 1.8.1. Since 2.0
+it is rewritten in Rust. It adds:
 
 **🎮 Controller**
 - **Personas** — appear as a DualShock 4 or Xbox 360 controller.
@@ -394,10 +386,10 @@ Full details are in the [Changelog](CHANGELOG.md).
 ## 🙏 Credits & license
 
 - [LordVicky/OpenDS5](https://github.com/LordVicky/OpenDS5) — the original OpenDS5 this fork is based on.
-- [hurryman2212/vds](https://github.com/hurryman2212/vds) — the virtual DualSense kernel module and daemon (MIT), including its microphone and headset support (with [TechAntohere](https://github.com/TechAntohere/vds-usbip)).
+- [hurryman2212/vds](https://github.com/hurryman2212/vds) — the virtual DualSense daemon that `vdsd` is ported from (MIT), including its microphone and headset support (with [TechAntohere](https://github.com/TechAntohere/vds-usbip)).
 - [SundayMoments/DS5_Bridge](https://github.com/SundayMoments/DS5_Bridge) — the companion app OpenDS5 grew out of (AGPL-3.0-only).
 - [djanice1980/DS5_Bridge](https://github.com/djanice1980/DS5_Bridge) — speaker pacing, buffering and mic fixes.
 - [awalol/DS5Dongle](https://github.com/awalol/DS5Dongle) — the original Pico 2 W DualSense dongle everything traces back to.
 
-The combined work is **AGPL-3.0-only**; files under `vds/` keep their MIT
-license. See `ds5-bridge/LICENSE`, `ds5-bridge/NOTICE` and `vds/LICENSE`.
+The combined work is **AGPL-3.0-only**; what comes from vds keeps its MIT
+license. See [LICENSE](LICENSE), [NOTICE](NOTICE) and [vds/LICENSE](vds/LICENSE).

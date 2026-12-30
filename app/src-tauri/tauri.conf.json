@@ -1,0 +1,26 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "OpenDS5",
+  "identifier": "io.github.virmin8.opends5",
+  "build": {
+    "beforeDevCommand": "npx vite --port 5177 --strictPort",
+    "devUrl": "http://localhost:5177",
+    "beforeBuildCommand": "npm run build",
+    "frontendDist": "../dist"
+  },
+  "app": {
+    "windows": [],
+    "security": {
+      "csp": "default-src 'self'; img-src 'self' data: blob: https:; media-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; connect-src 'self' ipc: http://ipc.localhost"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": [],
+    "icon": ["icons/icon.png", "icons/icon.ico"],
+    "category": "Game",
+    "resources": {
+      "../src/renderer/assets/test-speaker-tone-silence-tail.mp3": "test-speaker-tone.mp3"
+    }
+  }
+}

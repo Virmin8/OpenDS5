@@ -1,6 +1,0 @@
-# makepkg build output
-/src/
-/pkg/
-/*.tar.gz
-/*.pkg.tar.*
-/*.AppImage

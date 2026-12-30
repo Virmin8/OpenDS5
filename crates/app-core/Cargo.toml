@@ -1,0 +1,56 @@
+[package]
+name = "app-core"
+description = "The OpenDS5 app without its window: protocol, settings, profiles and controller logic"
+license = "AGPL-3.0-only"
+edition.workspace = true
+version.workspace = true
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["float_roundtrip", "preserve_order"] }
+base64 = "0.22"
+icu_collator = "2"
+log = "0.4"
+regex-lite = "0.1"
+sha2 = "0.10"
+ureq = "3"
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+rusqlite = "0.37"
+
+[target.'cfg(windows)'.dependencies]
+nanomp3 = "0.2"
+png = "0.18"
+windows-collections = "0.2"
+windows-core = "0.61"
+windows-future = "0.2"
+windows = { version = "0.61", features = [
+    "ApplicationModel_Core",
+    "Devices_Bluetooth",
+    "Devices_Enumeration",
+    "Foundation_Collections",
+    "Management_Deployment",
+    "Storage_Streams",
+    "Win32_Devices_DeviceAndDriverInstallation",
+    "Win32_Devices_FunctionDiscovery",
+    "Win32_Devices_HumanInterfaceDevice",
+    "Win32_Devices_Usb",
+    "Win32_Graphics_Gdi",
+    "Win32_Media_Audio",
+    "Win32_Media_KernelStreaming",
+    "Win32_Media_Multimedia",
+    "Win32_Security",
+    "Win32_Storage_FileSystem",
+    "Win32_Storage_Packaging_Appx",
+    "Win32_System_Com_StructuredStorage",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_IO",
+    "Win32_System_Registry",
+    "Win32_System_Services",
+    "Win32_System_Threading",
+    "Win32_System_Variant",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_Shell_PropertiesSystem",
+    "Win32_UI_WindowsAndMessaging",
+] }

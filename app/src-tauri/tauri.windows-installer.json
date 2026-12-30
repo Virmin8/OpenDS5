@@ -1,0 +1,21 @@
+{
+  "bundle": {
+    "targets": ["nsis"],
+    "publisher": "OpenDS5",
+    "homepage": "https://github.com/Virmin8/OpenDS5",
+    "shortDescription": "DualSense companion app",
+    "copyright": "AGPL-3.0-only",
+    "resources": {
+      "../src/renderer/assets/test-speaker-tone-silence-tail.mp3": "test-speaker-tone.mp3",
+      "../../resources/installer/windows/": "installer/windows/",
+      "../../resources/vds-win/": "vds-win/"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser",
+        "installerIcon": "icons/icon.ico",
+        "installerHooks": "installer-hooks.nsh"
+      }
+    }
+  }
+}

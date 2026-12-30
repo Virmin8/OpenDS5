@@ -1,23 +1,6 @@
+/target
+/.cargo/config.toml
 node_modules/
 dist/
-build/
-*.o
-*.ko
-.vite/
-*.mod
-*.mod.c
-*.o.cmd
-*.ko.cmd
-*.mod.cmd
-.module-common*
-Module.symvers
-modules.order
-artifacts/
-revert-to-main.sh
-.remember/
-vds-bin/
-result
-vds-win/
-# .NET build output of the Windows audio helper
-ds5-bridge/companion/native/**/bin/
-ds5-bridge/companion/native/**/obj/
+/resources/
+/release/

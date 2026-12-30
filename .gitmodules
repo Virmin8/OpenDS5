@@ -1,4 +1,0 @@
-[submodule "vds"]
-	path = vds
-	url = https://github.com/Virmin8/vds.git
-	branch = main

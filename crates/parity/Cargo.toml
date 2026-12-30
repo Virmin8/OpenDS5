@@ -1,0 +1,15 @@
+[package]
+name = "parity"
+description = "Runs the original C++ daemon code beside the Rust port and compares them"
+license = "AGPL-3.0-only"
+publish = false
+edition.workspace = true
+version.workspace = true
+
+[dev-dependencies]
+vds-core = { path = "../vds-core" }
+vds-usbip = { path = "../vds-usbip" }
+vds-protocol = { path = "../vds-protocol" }
+
+[build-dependencies]
+cc = "1"

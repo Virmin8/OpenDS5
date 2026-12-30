@@ -1,0 +1,11 @@
+{
+  "bundle": {
+    "targets": ["appimage"],
+    "resources": {
+      "../src/renderer/assets/test-speaker-tone-silence-tail.mp3": "test-speaker-tone.mp3",
+      "../../resources/icon.png": "icon.png",
+      "../../resources/installer/": "installer/",
+      "../../resources/vds-bin/": "vds-bin/"
+    }
+  }
+}
