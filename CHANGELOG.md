@@ -24,7 +24,7 @@ the Windows audio helper are now one Rust project, and Electron is gone.
 **Update as usual;** on Linux and Windows you're asked once for permission, to update `vdsd`.
 
 ### ✨ Better
-- **No bundled browser** — the window is drawn by your system's own web view (WebKitGTK, WebView2) instead of Chromium. The Arch package shrinks from 114 to 9 MB and the Windows installer from 146 to about 6 MB; the AppImage brings the web view along and stays at about 120 MB.
+- **No bundled browser** — the window is drawn by your system's own web view (WebKitGTK, WebView2) instead of Chromium. The Arch package shrinks from 114 to 9 MB and the Windows installer from 146 to about 6 MB; the AppImage brings the web view along and goes from 122 to 85 MB.
 - **`vdsd` in Rust** — the virtual controller, Bluetooth and audio code is ported from C++ and was compared with the original, report by report.
 - **No separate audio helper** — controller sound, pairing and audio-reactive haptics run inside the app.
 
